@@ -1,8 +1,9 @@
-from datetime import date, timedelta
+from datetime import date
 
 import pytest
 from fastapi.testclient import TestClient
 
+import main
 from main import app, current_streak, today
 
 client = TestClient(app)
@@ -84,7 +85,14 @@ def test_streak_ignores_future_checkins(pinned_today):
     assert client.get(f"/habits/{hid}/streak").json()["streak"] == 1
 
 
-def test_streak_uses_real_clock_by_default():
-    real_today = date.today()
-    hid = _habit_with([real_today.isoformat(), (real_today - timedelta(days=1)).isoformat()])
+def test_streak_uses_real_clock_by_default(monkeypatch):
+    # Keep Depends(today) active but freeze date.today() so the test can't race midnight
+    # (CodeRabbit review on PR #1).
+    class FrozenDate(date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 9, 22)
+
+    monkeypatch.setattr(main, "date", FrozenDate)
+    hid = _habit_with(["2026-09-22", "2026-09-21"])
     assert client.get(f"/habits/{hid}/streak").json()["streak"] == 2
