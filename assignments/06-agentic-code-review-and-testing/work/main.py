@@ -13,10 +13,11 @@ Test:
 import re
 import sqlite3
 from contextlib import closing
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
+from typing import Annotated
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, field_validator
 
 DB_PATH = Path(__file__).parent / "habits.db"
@@ -117,3 +118,36 @@ def list_checkins(habit_id: int):
             "SELECT day FROM checkins WHERE habit_id = ? ORDER BY day", (habit_id,)
         ).fetchall()
     return [r["day"] for r in rows]
+
+
+def today() -> date:
+    """Today's date in the server's local time zone. A dependency so tests can pin it."""
+    return date.today()
+
+
+def current_streak(days: set[date], as_of: date) -> int:
+    """Number of consecutive days with a check-in, ending on (and including) ``as_of``."""
+    streak = 0
+    day = as_of
+    while day in days:
+        streak += 1
+        day -= timedelta(days=1)
+    return streak
+
+
+@app.get("/habits/{habit_id}/streak")
+def get_streak(habit_id: int, as_of: Annotated[date, Depends(today)]):
+    with closing(get_db()) as conn:
+        habit = conn.execute("SELECT id FROM habits WHERE id = ?", (habit_id,)).fetchone()
+        if habit is None:
+            raise HTTPException(status_code=404, detail="unknown habit")
+        rows = conn.execute(
+            "SELECT DISTINCT day FROM checkins WHERE habit_id = ?", (habit_id,)
+        ).fetchall()
+    days = set()
+    for r in rows:
+        try:
+            days.add(date.fromisoformat(r["day"]))
+        except ValueError:
+            continue  # legacy rows with a malformed day never count toward a streak
+    return {"habit_id": habit_id, "streak": current_streak(days, as_of)}
