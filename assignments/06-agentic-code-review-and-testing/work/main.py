@@ -14,6 +14,7 @@ import sqlite3
 from contextlib import closing
 from datetime import date, timedelta
 from pathlib import Path
+from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel
@@ -91,7 +92,7 @@ def list_checkins(habit_id: int):
 
 
 def today() -> date:
-    """Today's date. A dependency so tests can pin the clock."""
+    """Today's date in the server's local time zone. A dependency so tests can pin it."""
     return date.today()
 
 
@@ -106,7 +107,7 @@ def current_streak(days: set[date], as_of: date) -> int:
 
 
 @app.get("/habits/{habit_id}/streak")
-def get_streak(habit_id: int, as_of: date = Depends(today)):
+def get_streak(habit_id: int, as_of: Annotated[date, Depends(today)]):
     with closing(get_db()) as conn:
         habit = conn.execute("SELECT id FROM habits WHERE id = ?", (habit_id,)).fetchone()
         if habit is None:

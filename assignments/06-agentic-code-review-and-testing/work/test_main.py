@@ -1,6 +1,9 @@
+from datetime import date, timedelta
+
+import pytest
 from fastapi.testclient import TestClient
 
-from main import app
+from main import app, current_streak, today
 
 client = TestClient(app)
 
@@ -28,11 +31,6 @@ def test_checkin_unknown_habit_404():
 
 
 # --- streak -------------------------------------------------------------------------
-from datetime import date  # noqa: E402
-
-import pytest  # noqa: E402
-
-from main import current_streak, today  # noqa: E402
 
 TODAY = date(2026, 9, 22)
 
@@ -79,3 +77,14 @@ def test_streak_new_habit_is_zero(pinned_today):
 
 def test_streak_unknown_habit_404():
     assert client.get("/habits/99999/streak").status_code == 404
+
+
+def test_streak_ignores_future_checkins(pinned_today):
+    hid = _habit_with(["2026-09-22", "2026-09-23", "2026-09-24"])
+    assert client.get(f"/habits/{hid}/streak").json()["streak"] == 1
+
+
+def test_streak_uses_real_clock_by_default():
+    real_today = date.today()
+    hid = _habit_with([real_today.isoformat(), (real_today - timedelta(days=1)).isoformat()])
+    assert client.get(f"/habits/{hid}/streak").json()["streak"] == 2
