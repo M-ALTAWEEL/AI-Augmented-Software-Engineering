@@ -10,6 +10,7 @@ Test:
     pytest
 """
 
+import re
 import sqlite3
 from contextlib import closing
 from datetime import date, timedelta
@@ -17,7 +18,7 @@ from pathlib import Path
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
 DB_PATH = Path(__file__).parent / "habits.db"
 
@@ -48,12 +49,40 @@ def init_db() -> None:
 init_db()
 
 
+ISO_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
+MAX_NAME_LENGTH = 100
+
+
 class HabitIn(BaseModel):
     name: str
+
+    @field_validator("name")
+    @classmethod
+    def name_not_blank(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("name must not be empty")
+        if len(v) > MAX_NAME_LENGTH:
+            raise ValueError(f"name must be at most {MAX_NAME_LENGTH} characters")
+        return v
 
 
 class CheckinIn(BaseModel):
     day: str  # ISO date, e.g. "2026-09-22"
+
+    @field_validator("day")
+    @classmethod
+    def day_is_iso_date(cls, v: str) -> str:
+        # fromisoformat alone also accepts "20260922" and "2026-W39-2" (Python 3.11+),
+        # which would be stored in a different format and break ordering and streaks.
+        message = "day must be a real date in YYYY-MM-DD format, e.g. 2026-09-22"
+        if not ISO_DAY.fullmatch(v):
+            raise ValueError(message)
+        try:
+            date.fromisoformat(v)
+        except ValueError:
+            raise ValueError(message) from None
+        return v
 
 
 @app.post("/habits")
