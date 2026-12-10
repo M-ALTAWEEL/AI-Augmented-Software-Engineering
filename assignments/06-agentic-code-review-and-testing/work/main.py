@@ -10,6 +10,7 @@ Test:
     pytest
 """
 
+import re
 import sqlite3
 from contextlib import closing
 from datetime import date
@@ -47,6 +48,10 @@ def init_db() -> None:
 init_db()
 
 
+ISO_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
+MAX_NAME_LENGTH = 100
+
+
 class HabitIn(BaseModel):
     name: str
 
@@ -56,6 +61,8 @@ class HabitIn(BaseModel):
         v = v.strip()
         if not v:
             raise ValueError("name must not be empty")
+        if len(v) > MAX_NAME_LENGTH:
+            raise ValueError(f"name must be at most {MAX_NAME_LENGTH} characters")
         return v
 
 
@@ -65,10 +72,15 @@ class CheckinIn(BaseModel):
     @field_validator("day")
     @classmethod
     def day_is_iso_date(cls, v: str) -> str:
+        # fromisoformat alone also accepts "20260922" and "2026-W39-2" (Python 3.11+),
+        # which would be stored in a different format and break ordering and streaks.
+        message = "day must be a real date in YYYY-MM-DD format, e.g. 2026-09-22"
+        if not ISO_DAY.fullmatch(v):
+            raise ValueError(message)
         try:
             date.fromisoformat(v)
         except ValueError:
-            raise ValueError("day must be an ISO date like 2026-09-22") from None
+            raise ValueError(message) from None
         return v
 
 
