@@ -25,3 +25,57 @@ def test_checkin_flow():
 def test_checkin_unknown_habit_404():
     r = client.post("/habits/99999/checkin", json={"day": "2026-09-22"})
     assert r.status_code == 404
+
+
+# --- streak -------------------------------------------------------------------------
+from datetime import date  # noqa: E402
+
+import pytest  # noqa: E402
+
+from main import current_streak, today  # noqa: E402
+
+TODAY = date(2026, 9, 22)
+
+
+@pytest.fixture
+def pinned_today():
+    app.dependency_overrides[today] = lambda: TODAY
+    yield
+    app.dependency_overrides.pop(today, None)
+
+
+def _habit_with(days):
+    hid = client.post("/habits", json={"name": "Streak habit"}).json()["id"]
+    for d in days:
+        client.post(f"/habits/{hid}/checkin", json={"day": d})
+    return hid
+
+
+def test_current_streak_counts_back_from_today():
+    days = {date(2026, 9, 20), date(2026, 9, 21), date(2026, 9, 22)}
+    assert current_streak(days, TODAY) == 3
+
+
+def test_current_streak_is_zero_without_checkin_today():
+    assert current_streak({date(2026, 9, 21)}, TODAY) == 0
+
+
+def test_streak_endpoint_stops_at_gap(pinned_today):
+    hid = _habit_with(["2026-09-18", "2026-09-20", "2026-09-21", "2026-09-22"])
+    r = client.get(f"/habits/{hid}/streak")
+    assert r.status_code == 200
+    assert r.json() == {"habit_id": hid, "streak": 3}
+
+
+def test_streak_ignores_duplicate_checkins(pinned_today):
+    hid = _habit_with(["2026-09-22", "2026-09-22", "2026-09-21"])
+    assert client.get(f"/habits/{hid}/streak").json()["streak"] == 2
+
+
+def test_streak_new_habit_is_zero(pinned_today):
+    hid = _habit_with([])
+    assert client.get(f"/habits/{hid}/streak").json()["streak"] == 0
+
+
+def test_streak_unknown_habit_404():
+    assert client.get("/habits/99999/streak").status_code == 404
